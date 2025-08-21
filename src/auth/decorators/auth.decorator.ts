@@ -1,5 +1,5 @@
 import { SetMetadata, applyDecorators, UseGuards } from '@nestjs/common';
-import { AUTH_CONFIG_KEY, AuthConfig } from '../guards/auth.guard';
+import { AUTH_CONFIG_KEY, AuthConfig } from '../../common/constants';
 import { AuthGuard } from '../guards/auth.guard';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 

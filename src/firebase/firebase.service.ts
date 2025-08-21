@@ -10,9 +10,9 @@ export class FirebaseService implements OnModuleInit {
   onModuleInit() {
     if (!admin.apps.length) {
       try {
-        // Primero intentar usar el archivo de credenciales en config/
+        // Primero intentar usar el archivo de credenciales usando firebase-sdk.json
         const serviceAccount = JSON.parse(
-          readFileSync('./config/firebase-service-account.json', 'utf8')
+          readFileSync('./firebase-sdk.json', 'utf8')
         );
 
         admin.initializeApp({
@@ -20,7 +20,7 @@ export class FirebaseService implements OnModuleInit {
           projectId: serviceAccount.project_id,
         });
 
-        console.log('Firebase initialized with service account file');
+        console.log('Firebase initialized with firebase-sdk.json');
       } catch (error) {
         // Fallback: usar variable de entorno
         const credPath = this.configService.get<string>('GOOGLE_APPLICATION_CREDENTIALS');
@@ -50,3 +50,5 @@ export class FirebaseService implements OnModuleInit {
     return admin.auth().verifyIdToken(idToken);
   }
 }
+
+

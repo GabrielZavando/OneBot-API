@@ -20,11 +20,13 @@ export class AuthController {
         return { error: 'Missing token' };
       }
 
-      return this.authService.verifyAndSyncUser(token);
+      // El displayName del frontend se mapea directamente al displayName del backend
+      return this.authService.verifyAndSyncUser(token, body.displayName);
     }
 
   @Post('verify')
-  async verifyToken(@Body('token') token: string) {
-    return this.authService.verifyAndSyncUser(token);
+  async verifyToken(@Body() body: { token: string; displayName?: string }) {
+    // El displayName del frontend se mapea directamente al displayName del backend
+    return this.authService.verifyAndSyncUser(body.token, body.displayName);
   }
 }

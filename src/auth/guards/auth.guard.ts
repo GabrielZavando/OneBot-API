@@ -1,20 +1,14 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-
-export interface AuthConfig {
-  roles?: string[];
-  ownership?: string; // Nombre del parámetro en la ruta que debe coincidir con el uid del usuario
-}
-
-export const AUTH_CONFIG_KEY = 'auth:config';
+import { AUTH_CONFIG_KEY, AuthConfig, Role } from '../../common/constants';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const config = this.reflector.get<AuthConfig>(AUTH_CONFIG_KEY, context.getHandler());
-    if (!config) return true; // Sin configuración, permitir acceso
+  const config = this.reflector.get<AuthConfig>(AUTH_CONFIG_KEY, context.getHandler());
+  if (!config) return true; // Sin configuración, permitir acceso
 
     const req = context.switchToHttp().getRequest();
     const user = req.user;
@@ -26,7 +20,7 @@ export class AuthGuard implements CanActivate {
 
     // Verificar roles
     if (config.roles?.length) {
-      const hasRole = config.roles.some((role) => user.roles.includes(role));
+      const hasRole = config.roles.some((role: Role) => user.roles.includes(role));
       checks.push(hasRole);
     }
 

@@ -1,125 +1,114 @@
 <p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
+  <img src="https://nestjs.com/img/logo-small.svg" width="90" alt="Nest Logo" />
 </p>
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+# NestAuth API
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://coveralls.io/github/nestjs/nest?branch=master" target="_blank"><img src="https://coveralls.io/repos/github/nestjs/nest/badge.svg?branch=master#9" alt="Coverage" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+API NestJS para autenticación con Firebase y gestión de usuarios/roles, con base para módulos de chatbots, canales, conocimiento, LLM y analítica.
 
-## Description
+## Índice
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+- Qué incluye
+- Requisitos
+- Configuración (Firebase y entorno)
+- Ejecución
+- Documentación API (Swagger)
+- Autenticación y roles
+- Endpoints principales
+- Validación y errores
+- Notas de desarrollo
 
-## Project setup
+## Qué incluye
 
-```bash
-$ npm install
-```
+- NestJS v11 (TypeScript) con CORS y ValidationPipe global.
+- Firebase Admin SDK (Auth + Firestore).
+- Guards y decorador `@Auth` con roles/ownership.
+- Prefijo global de rutas: `/api/v1`.
+- Swagger UI en `/api/v1/docs`.
+- Filtro global de excepciones y logging básico de requests.
 
-## Firebase setup
+## Requisitos
 
-This project uses Firebase Admin SDK to interact with Firestore and Authentication.
+- Node.js 18+ recomendado.
+- Credenciales de Firebase Admin (service account) o ADC configurado.
 
-- Provide a service account JSON and set the environment variable:
+## Configuración
 
-- Provide a service account JSON and set the environment variable (recommended for local development):
+Variables típicas en `.env`:
 
 ```bash
-# create a local file outside the repo, for example ~/secrets/nest-firebase-sa.json
-export GOOGLE_APPLICATION_CREDENTIALS="/absolute/path/to/nest-firebase-sa.json"
+PORT=3000
+# Opción 1: ruta a Service Account JSON (local)
+GOOGLE_APPLICATION_CREDENTIALS=/ruta/absoluta/al/service-account.json
 ```
 
-- Alternativa: configurar Application Default Credentials en tu máquina según la documentación de Google Cloud.
+Notas:
+- No subas tus credenciales al repositorio.
+- También puedes usar Application Default Credentials (ADC) si corres en GCP o tienes `gcloud auth application-default login` local.
 
-IMPORTANT: No guardes el service account JSON en el repositorio. Este proyecto ahora ignora `config/*.json` por seguridad.
-
-## Endpoints (basic)
-
-- POST /auth/register  -> body: { email, password, displayName? }
-- POST /auth/verify    -> body: { token }
-- CRUD /users endpoints under /users
-
-Make sure to run `npm install` after pulling this branch to install `firebase-admin`.
-
-
-## Compile and run the project
+## Ejecución
 
 ```bash
-# development
-$ npm run start
+# Instalar dependencias
+npm install
 
-# watch mode
-$ npm run start:dev
+# Desarrollo
+npm run start:dev
 
-# production mode
-$ npm run start:prod
+# Producción (build + run)
+npm run build && npm run start:prod
 ```
 
-## Run tests
+Base URL: `http://localhost:3000/api/v1`
 
-```bash
-# unit tests
-$ npm run test
+## Documentación API (Swagger)
 
-# e2e tests
-$ npm run test:e2e
+- UI: `http://localhost:3000/api/v1/docs`
+- Usa el botón “Authorize” con `Bearer <idToken>` para probar rutas protegidas.
 
-# test coverage
-$ npm run test:cov
+## Autenticación y roles
+
+- Flujo típico: el frontend obtiene un `idToken` de Firebase y lo envía en `Authorization: Bearer <idToken>`.
+- Decorador `@Auth({ roles?: Role[], ownership?: string })` en controladores para proteger rutas:
+  - `roles`: lista de roles permitidos.
+  - `ownership`: nombre del parámetro de ruta que debe coincidir con `user.uid` (p. ej., `'id'`).
+
+Roles definidos (`src/common/constants.ts`):
+
+- `user_rol`
+- `edit_rol`
+- `admin_rol`
+
+## Endpoints principales (resumen)
+
+- Auth
+  - `POST /api/v1/auth/register` → Requiere Bearer token; sincroniza usuario en Firestore.
+  - `POST /api/v1/auth/verify` → Body `{ token, displayName? }`; verifica y sincroniza.
+- Users (Firestore `users`)
+  - `POST /api/v1/users` → `@Auth({ roles: ['admin_rol'] })`
+  - `GET /api/v1/users/:id` → `@Auth({ roles: ['admin_rol','edit_rol'] })`
+  - `PATCH /api/v1/users/:id` → `@Auth({ roles: ['admin_rol'], ownership: 'id' })`
+  - `DELETE /api/v1/users/:id` → `@Auth({ roles: ['admin_rol'] })`
+- Analytics
+  - `GET /api/v1/analytics/metrics` → `@Auth({ roles: ['admin_rol'] })`
+
+## Validación y errores
+
+- ValidationPipe global: `{ whitelist: true, forbidNonWhitelisted: true, transform: true }`.
+  - Se eliminan propiedades no declaradas y se rechazan (400) si llegan campos no permitidos.
+- Filtro global de excepciones devuelve JSON estándar, por ejemplo:
+
+```json
+{
+  "statusCode": 400,
+  "path": "/api/v1/users",
+  "timestamp": "2025-08-20T12:00:00.000Z",
+  "message": "...detalle del error..."
+}
 ```
 
-## Deployment
+## Notas de desarrollo
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+- CORS está habilitado; por defecto permite `http://localhost:4200`.
+- Swagger y prefijo global están configurados en `src/main.ts`.
+- Para extender seguridad, usa `@Auth` en nuevos endpoints y los roles de `src/common/constants.ts`.

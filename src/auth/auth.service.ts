@@ -42,7 +42,7 @@ export class AuthService {
     return doc.exists ? doc.data() : null;
   }
 
-  async verifyAndSyncUser(token: string) {
+  async verifyAndSyncUser(token: string, displayName?: string) {
     const decodedToken = await this.firebase.verifyIdToken(token);
 
     const db = this.firebase.getFirestore();
@@ -56,7 +56,7 @@ export class AuthService {
       const newUser = {
         uid: decodedToken.uid,
         email: decodedToken.email ?? '',
-        displayName: decodedToken.name ?? '',
+        displayName: displayName ?? decodedToken.name ?? '',
         photoURL: decodedToken.picture ?? 'https://default.photo.url',
         provider: decodedToken.firebase.sign_in_provider ?? 'password',
         roles: defaultRoles,
@@ -65,6 +65,16 @@ export class AuthService {
       await userRef.set(newUser);
       return newUser;
     } else {
+      // Si el usuario existe pero queremos actualizar el displayName
+      if (displayName && displayName !== userDoc.data()?.displayName) {
+        await userRef.update({
+          displayName: displayName,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        // Retornar usuario actualizado
+        const updatedDoc = await userRef.get();
+        return updatedDoc.data();
+      }
       // Retornar usuario existente
       return userDoc.data();
     }
