@@ -21,8 +21,8 @@ async function bootstrap() {
   // Prefijo global para versionado de API
   app.setGlobalPrefix('api/v1');
 
-  // Endurecer validación: rechazar propiedades no permitidas
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+  // Endurecer validación: rechazar propiedades no permitidas (temporalmente deshabilitado)
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: false, transform: true }));
 
   // Filtro global de excepciones y logging
   app.useGlobalFilters(new AllExceptionsFilter());

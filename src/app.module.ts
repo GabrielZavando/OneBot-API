@@ -15,6 +15,8 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { ConversationsModule } from './conversations/conversations.module';
 import { CommonModule } from './common/common.module';
 import { AdminModule } from './admin/admin.module';
+import { FilesModule } from './files/files.module';
+import { EmbedModule } from './embed/embed.module';
 
 @Module({
   imports: [
@@ -36,6 +38,8 @@ import { AdminModule } from './admin/admin.module';
     AnalyticsModule,
   ConversationsModule,
   AdminModule,
+  FilesModule,
+  EmbedModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { VectorstoreProvider, EmbedRequest, QueryRequest } from './vectorstore.types';
+import { VectorstoreProvider, EmbedRequest, QueryRequest, VectorstoreCallOptions } from './vectorstore.types';
 
 // Lazy import to avoid hard dep if not used
 let QdrantClient: any;
@@ -35,20 +35,36 @@ export class QdrantVectorstoreProvider implements VectorstoreProvider {
     }
   }
 
-  private async ensureCollection() {
+  // Hacer público para que otros servicios (p. ej., ChatbotsService) puedan solicitar creación
+  public async ensureCollection(collectionName?: string, vectorSize?: number) {
     this.ensureClient();
+    const name = collectionName ?? this.collection;
+    const size = vectorSize ?? this.vectorSize;
     try {
-      await this.client.getCollection(this.collection);
+      await this.client.getCollection(name);
     } catch (e) {
       // Create collection if missing
-      await this.client.createCollection(this.collection, {
-        vectors: { size: this.vectorSize, distance: 'Cosine' },
+      await this.client.createCollection(name, {
+        vectors: { size, distance: 'Cosine' },
       });
     }
   }
 
-  async upsert(items: EmbedRequest[]): Promise<{ upserted: number }> {
-    await this.ensureCollection();
+  async upsert(items: EmbedRequest[], opts?: VectorstoreCallOptions): Promise<{ upserted: number }> {
+    this.logger.debug('=== INICIO upsert Qdrant ===');
+    this.logger.debug(`Items count: ${items.length}`);
+    this.logger.debug(`Options: ${JSON.stringify(opts)}`);
+    
+    await this.ensureCollection(opts?.collection, opts?.vectorSize);
+
+    // Validación de tamaño de vector
+    for (const it of items) {
+      const expected = opts?.vectorSize ?? this.vectorSize;
+      if (!Array.isArray(it.vector) || it.vector.length !== expected) {
+        this.logger.error(`Vector size mismatch: expected ${expected}, got ${it.vector?.length ?? 'unknown'} (id=${it.id})`);
+        throw new Error(`Vector size mismatch: expected ${expected}, got ${it.vector?.length ?? 'unknown'} (id=${it.id})`);
+      }
+    }
 
     const points = items.map((it) => ({
       id: it.id,
@@ -56,21 +72,39 @@ export class QdrantVectorstoreProvider implements VectorstoreProvider {
       payload: it.payload ?? {},
     }));
 
-    const res = await this.client.upsert(this.collection, {
-      wait: true,
-      points,
-    });
+    this.logger.debug(`Points mapped: ${points.length}`);
+    this.logger.debug(`First point sample: ${JSON.stringify({
+      id: points[0]?.id,
+      vectorLength: points[0]?.vector?.length,
+      payloadKeys: Object.keys(points[0]?.payload || {})
+    })}`);
 
-    const upserted = points.length;
-    this.logger.debug(`Upserted ${upserted} vectors into ${this.collection}`);
-    return { upserted };
+    const collection = opts?.collection ?? this.collection;
+    this.logger.debug(`Target collection: ${collection}`);
+
+    try {
+      const res = await this.client.upsert(collection, {
+        wait: true,
+        points,
+      });
+      
+      this.logger.debug(`Qdrant response: ${JSON.stringify(res)}`);
+      const upserted = points.length;
+      this.logger.debug(`Upserted ${upserted} vectors into ${collection}`);
+      return { upserted };
+    } catch (error) {
+      this.logger.error(`Error al hacer upsert en Qdrant: ${error.message}`);
+      this.logger.error(`Error details: ${JSON.stringify(error)}`);
+      throw error;
+    }
   }
 
-  async query(req: QueryRequest): Promise<{ matches: Array<{ id: string; score: number; payload?: any }> }> {
-    await this.ensureCollection();
+  async query(req: QueryRequest, opts?: VectorstoreCallOptions): Promise<{ matches: Array<{ id: string; score: number; payload?: any }> }> {
+    await this.ensureCollection(opts?.collection, opts?.vectorSize);
 
     const limit = req.topK ?? 5;
-    const searchRes = await this.client.search(this.collection, {
+    const collection = opts?.collection ?? this.collection;
+    const searchRes = await this.client.search(collection, {
       vector: req.vector,
       limit,
       filter: req.filter ? { must: Object.entries(req.filter).map(([key, value]) => ({ key, match: { value } })) } : undefined,

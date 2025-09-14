@@ -29,4 +29,13 @@ export class AuthController {
     // El displayName del frontend se mapea directamente al displayName del backend
     return this.authService.verifyAndSyncUser(body.token, body.displayName);
   }
+
+  @Post('login')
+  @UseGuards(FirebaseAuthGuard)
+  async login(@Req() req: any, @Body() body: { displayName?: string }) {
+    const authHeader = req.headers?.authorization || '';
+    const [, token] = authHeader.split(' ');
+    if (!token) return { error: 'Missing token' };
+    return this.authService.loginWithToken(token, body.displayName);
+  }
 }

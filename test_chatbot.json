@@ -1,0 +1,11 @@
+{
+  "name": "Test Bot",
+  "description": "Test Description",
+  "systemPrompt": "You are a helpful assistant that answers questions concisely and accurately.",
+  "llmProvider": "openai",
+  "openai": {
+    "model": "gpt-3.5-turbo",
+    "temperature": 0.7,
+    "maxTokens": 1000
+  }
+}

@@ -20,7 +20,7 @@ export class AuthGuard implements CanActivate {
 
     // Verificar roles
     if (config.roles?.length) {
-      const hasRole = config.roles.some((role: Role) => user.roles.includes(role));
+      const hasRole = config.roles.includes(user.role);
       checks.push(hasRole);
     }
 

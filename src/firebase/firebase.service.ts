@@ -18,9 +18,16 @@ export class FirebaseService implements OnModuleInit {
         admin.initializeApp({
           credential: admin.credential.cert(serviceAccount),
           projectId: serviceAccount.project_id,
+          storageBucket: `${serviceAccount.project_id}.firebasestorage.app`,
         });
 
         console.log('Firebase initialized with firebase-sdk.json');
+        // Configurar Firestore para ignorar propiedades undefined
+        try {
+          admin.firestore().settings({ ignoreUndefinedProperties: true });
+        } catch (e) {
+          // En algunas versiones esto puede lanzar si se llama múltiples veces; ignorar
+        }
       } catch (error) {
         // Fallback: usar variable de entorno
         const credPath = this.configService.get<string>('GOOGLE_APPLICATION_CREDENTIALS');
@@ -29,10 +36,16 @@ export class FirebaseService implements OnModuleInit {
             credential: admin.credential.cert(credPath),
           });
           console.log('Firebase initialized with credentials path');
+          try {
+            admin.firestore().settings({ ignoreUndefinedProperties: true });
+          } catch (e) {}
         } else {
           // Última opción: credenciales por defecto
           admin.initializeApp();
           console.log('Firebase initialized with default credentials');
+          try {
+            admin.firestore().settings({ ignoreUndefinedProperties: true });
+          } catch (e) {}
         }
       }
     }
@@ -44,6 +57,10 @@ export class FirebaseService implements OnModuleInit {
 
   getFirestore() {
     return admin.firestore();
+  }
+
+  getStorage() {
+    return admin.storage();
   }
 
   async verifyIdToken(idToken: string) {

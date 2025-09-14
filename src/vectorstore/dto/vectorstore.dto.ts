@@ -27,6 +27,34 @@ export class UpsertEmbeddingsDto {
   items: EmbedItemDto[];
 }
 
+export class UpsertTextItemDto {
+  @ApiProperty()
+  @IsString()
+  id: string;
+
+  @ApiProperty()
+  @IsString()
+  text: string;
+
+  @ApiProperty({ required: false, type: Object })
+  @IsOptional()
+  @IsObject()
+  payload?: Record<string, any>;
+}
+
+export class UpsertTextsDto {
+  @ApiProperty({ type: [UpsertTextItemDto] })
+  @ValidateNested({ each: true })
+  @Type(() => UpsertTextItemDto)
+  @ArrayNotEmpty()
+  items: UpsertTextItemDto[];
+
+  @ApiProperty({ required: false, description: 'Modelo de embeddings a usar (opcional)' })
+  @IsOptional()
+  @IsString()
+  model?: string;
+}
+
 export class QueryEmbeddingsDto {
   @ApiProperty({ type: [Number] })
   @IsArray()
