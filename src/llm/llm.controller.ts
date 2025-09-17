@@ -1,7 +1,7 @@
 import { Body, Controller, Post } from '@nestjs/common';
 import { LlmService } from './llm.service';
 import { Auth } from '../auth/decorators/auth.decorator';
-import { ROLES } from '../common/constants';
+import { ROLES } from '../core/constants';
 
 @Controller('llm')
 export class LlmController {

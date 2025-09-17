@@ -2,13 +2,16 @@ import { Module } from '@nestjs/common';
 import { ConversationsService } from './conversations.service';
 import { ConversationsController } from './conversations.controller';
 import { FirebaseModule } from '../firebase/firebase.module';
-import { LlmModule } from '../llm/llm.module';
-import { VectorstoreModule } from '../vectorstore/vectorstore.module';
-import { ChatbotsModule } from '../chatbots/chatbots.module';
+import { AuthModule } from '../auth/auth.module';
 
+/**
+ * Módulo de conversaciones y mensajes
+ * Maneja el CRUD y métricas de conversaciones
+ */
 @Module({
-  imports: [FirebaseModule, LlmModule, VectorstoreModule, ChatbotsModule],
+  imports: [FirebaseModule, AuthModule],
   providers: [ConversationsService],
   controllers: [ConversationsController],
+  exports: [ConversationsService],
 })
 export class ConversationsModule {}

@@ -1,114 +1,202 @@
 import { Injectable } from '@nestjs/common';
-import OpenAI from 'openai';
-import { LlmProvider, LlmResponse, LlmStreamChunk, LlmGenerationOptions } from './llm.types';
+import { ConfigService } from '@nestjs/config';
+import { LoggerService } from '../../core/utils/logger.service';
+import { TokenCounterService } from '../../core/utils/token-counter.service';
+import { LLM_PROVIDERS } from '../../core/constants';
+import {
+  LlmProviderInterface,
+  LlmConfig,
+  ChatCompletionRequest,
+  ChatCompletionResponse,
+  ChatCompletionChunk,
+} from '../interfaces/llm.interface';
 
+/**
+ * OpenAI Provider - Implementación para OpenAI GPT
+ */
 @Injectable()
-export class OpenAiLlmProvider implements LlmProvider {
-  private client: OpenAI;
-  private defaultModel: string;
-  private timeoutMs: number;
-  private maxRetries: number;
-  private initialBackoffMs: number;
+export class OpenAiProvider implements LlmProviderInterface {
+  readonly provider = LLM_PROVIDERS.OPENAI;
+  private readonly apiKey: string;
+  private readonly baseUrl = 'https://api.openai.com/v1';
 
-  constructor(options: { apiKey: string; baseUrl?: string; model?: string; timeoutMs?: number; maxRetries?: number; initialBackoffMs?: number }) {
-    if (!options?.apiKey) {
-      throw new Error('Falta OPENAI_API_KEY para OpenAI LLM provider');
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly loggerService: LoggerService,
+    private readonly tokenCounter: TokenCounterService,
+  ) {
+    this.apiKey = this.configService.get('OPENAI_API_KEY') || '';
+  }
+
+  async chatCompletion(request: ChatCompletionRequest): Promise<ChatCompletionResponse> {
+    try {
+      const apiKey = request.config.apiKey || this.apiKey;
+      
+      if (!apiKey) {
+        throw new Error('OpenAI API key not configured');
+      }
+
+      const payload = this.buildOpenAiPayload(request);
+      
+      const response = await fetch(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const error = await response.text();
+        throw new Error(`OpenAI API error: ${response.status} - ${error}`);
+      }
+
+      const data = await response.json();
+      
+      const result: ChatCompletionResponse = {
+        id: data.id,
+        content: data.choices[0]?.message?.content || '',
+        model: data.model,
+        usage: {
+          promptTokens: data.usage?.prompt_tokens || 0,
+          completionTokens: data.usage?.completion_tokens || 0,
+          totalTokens: data.usage?.total_tokens || 0,
+        },
+        finishReason: data.choices[0]?.finish_reason || 'stop',
+        timestamp: new Date().toISOString(),
+      };
+
+      this.loggerService.llm('Chat completion', {
+        provider: this.provider,
+        model: request.config.model,
+        tokens: result.usage.totalTokens,
+      });
+
+      return result;
+    } catch (error) {
+      this.loggerService.error('OpenAI chat completion failed', error.stack, 'OpenAiProvider');
+      throw error;
     }
-    this.client = new OpenAI({ apiKey: options.apiKey, baseURL: options.baseUrl });
-    this.defaultModel = options.model ?? 'gpt-4o-mini';
-    this.timeoutMs = options.timeoutMs ?? 30000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.initialBackoffMs = options.initialBackoffMs ?? 500;
   }
 
-  private mapUsage(u?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }) {
-    if (!u) return undefined;
-    return {
-      promptTokens: u.prompt_tokens,
-      completionTokens: u.completion_tokens,
-      totalTokens: u.total_tokens,
-    };
-  }
+  async *chatCompletionStream(request: ChatCompletionRequest): AsyncIterable<ChatCompletionChunk> {
+    try {
+      const apiKey = request.config.apiKey || this.apiKey;
+      
+      if (!apiKey) {
+        throw new Error('OpenAI API key not configured');
+      }
 
-  private async withRetry<T>(fn: () => Promise<T>): Promise<T> {
-    let attempt = 0;
-    let backoff = this.initialBackoffMs;
-    let lastErr: any;
-    while (attempt <= this.maxRetries) {
+      const payload = {
+        ...this.buildOpenAiPayload(request),
+        stream: true,
+      };
+      
+      const response = await fetch(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const error = await response.text();
+        throw new Error(`OpenAI API error: ${response.status} - ${error}`);
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error('Response body is not readable');
+      }
+
+      const decoder = new TextDecoder();
+      let buffer = '';
+
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-        const result = await fn();
-        clearTimeout(timer);
-        return result;
-      } catch (err: any) {
-        lastErr = err;
-        const status = err?.status ?? err?.response?.status;
-        const retriable = status === 429 || (status >= 500 && status < 600) || err?.name === 'AbortError';
-        if (!retriable || attempt === this.maxRetries) break;
-        await new Promise(r => setTimeout(r, backoff));
-        backoff *= 2;
-        attempt++;
+        while (true) {
+          const { done, value } = await reader.read();
+          
+          if (done) break;
+          
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              const data = line.slice(6);
+              
+              if (data === '[DONE]') {
+                return;
+              }
+              
+              try {
+                const parsed = JSON.parse(data);
+                const chunk: ChatCompletionChunk = {
+                  id: parsed.id,
+                  content: parsed.choices[0]?.delta?.content || '',
+                  finishReason: parsed.choices[0]?.finish_reason,
+                  usage: parsed.usage ? {
+                    promptTokens: parsed.usage.prompt_tokens,
+                    completionTokens: parsed.usage.completion_tokens,
+                    totalTokens: parsed.usage.total_tokens,
+                  } : undefined,
+                };
+                
+                yield chunk;
+              } catch (parseError) {
+                // Ignorar errores de parsing de chunks individuales
+              }
+            }
+          }
+        }
+      } finally {
+        reader.releaseLock();
       }
+    } catch (error) {
+      this.loggerService.error('OpenAI streaming failed', error.stack, 'OpenAiProvider');
+      throw error;
     }
-    throw lastErr;
   }
 
-  async generate(prompt: string, options?: LlmGenerationOptions): Promise<LlmResponse> {
-    const model = options?.model ?? this.defaultModel;
-    const temperature = options?.temperature;
-    const top_p = options?.topP;
-    const max_tokens = options?.maxTokens;
+  async isAvailable(): Promise<boolean> {
+    try {
+      const apiKey = this.apiKey;
+      if (!apiKey) return false;
 
-    const res = await this.withRetry(() =>
-      this.client.chat.completions.create({
-        model,
-        messages: [{ role: 'user', content: prompt }],
-        temperature,
-        top_p,
-        max_tokens,
-      }),
+      // Hacer una request simple para verificar conectividad
+      const response = await fetch(`${this.baseUrl}/models`, {
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+        },
+      });
+
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  validateConfig(config: LlmConfig): boolean {
+    return !!(
+      config.provider === this.provider &&
+      config.model &&
+      (config.apiKey || this.apiKey)
     );
-
-    const text = res.choices?.[0]?.message?.content ?? '';
-    return {
-      text,
-      usage: this.mapUsage(res.usage as any),
-      raw: res,
-    };
   }
 
-  async *generateStream(prompt: string, options?: LlmGenerationOptions): AsyncIterable<LlmStreamChunk> {
-    const model = options?.model ?? this.defaultModel;
-    const temperature = options?.temperature;
-    const top_p = options?.topP;
-    const max_tokens = options?.maxTokens;
-
-  const stream = await this.withRetry(() => this.client.chat.completions.create({
-      model,
-      messages: [{ role: 'user', content: prompt }],
-      temperature,
-      top_p,
-      max_tokens,
-      stream: true,
-      stream_options: { include_usage: true } as any,
-  }));
-
-    let usage:
-      | { promptTokens?: number | undefined; completionTokens?: number | undefined; totalTokens?: number | undefined }
-      | undefined;
-
-    for await (const chunk of stream) {
-      if ((chunk as any).usage) {
-        usage = this.mapUsage((chunk as any).usage);
-      }
-      const deltaPart = chunk.choices?.[0]?.delta?.content ?? '';
-      if (deltaPart) {
-        yield { delta: deltaPart, done: false };
-      }
-    }
-
-    // Emitir chunk final con usage
-    yield { delta: '', done: true, usage };
+  private buildOpenAiPayload(request: ChatCompletionRequest) {
+    return {
+      model: request.config.model,
+      messages: request.messages,
+      max_tokens: request.config.maxTokens || 4000,
+      temperature: request.config.temperature ?? 0.7,
+      top_p: request.config.topP,
+      presence_penalty: request.config.presencePenalty,
+      frequency_penalty: request.config.frequencyPenalty,
+    };
   }
 }

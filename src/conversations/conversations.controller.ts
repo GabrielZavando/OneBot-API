@@ -1,223 +1,107 @@
-import { Body, Controller, Get, Param, Post, Query, Req, Res, Sse } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags, ApiBody } from '@nestjs/swagger';
+import { Body, Controller, Get, Param, Post, Query, Req, Put, Delete } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ConversationsService } from './conversations.service';
-import { CreateConversationDto } from './dto/create-conversation.dto';
-import { AddMessageDto } from './dto/add-message.dto';
-import { QueryHistoryDto } from './dto/query-history.dto';
-import { ChatMessageDto, ChatResponseDto } from './dto/chat-message.dto';
+import { CreateConversationDto, SendMessageDto, UpdateConversationDto } from './dto/conversation.dto';
 import { Auth } from '../auth/decorators/auth.decorator';
-import { ROLES } from '../common/constants';
-import { LlmService } from '../llm/llm.service';
-import { VectorstoreService } from '../vectorstore/vectorstore.service';
-import { ChatbotsService } from '../chatbots/chatbots.service';
-import { Response } from 'express';
-import { Observable } from 'rxjs';
+import { ROLES } from '../core/constants';
 
 @ApiTags('conversations')
 @ApiBearerAuth()
 @Controller('conversations')
 export class ConversationsController {
   constructor(
-    private readonly service: ConversationsService,
-    private readonly llm: LlmService,
-    private readonly vectorstore: VectorstoreService,
-    private readonly chatbots: ChatbotsService,
+    private readonly conversationsService: ConversationsService,
   ) {}
 
   @Post()
-  @ApiOperation({ summary: 'Crear conversación' })
+  @ApiOperation({ summary: 'Crear nueva conversación' })
   @Auth({ roles: [ROLES.User, ROLES.Editor, ROLES.Admin] })
-  create(@Req() req: any, @Body() dto: CreateConversationDto) {
+  async create(@Req() req: any, @Body() dto: CreateConversationDto) {
     const uid = req.user?.uid;
-    return this.service.create(uid, dto);
+    return this.conversationsService.create(uid, dto);
   }
 
   @Post(':id/messages')
-  @ApiOperation({ summary: 'Añadir mensaje a una conversación (opcionalmente invoca LLM y RAG)' })
-  @Auth({ roles: [ROLES.User, ROLES.Editor, ROLES.Admin], ownership: 'id' })
-  async addMessage(@Req() req: any, @Param('id') id: string, @Body() dto: AddMessageDto) {
+  @ApiOperation({ summary: 'Enviar mensaje en conversación' })
+  @Auth({ roles: [ROLES.User, ROLES.Editor, ROLES.Admin] })
+  async sendMessage(
+    @Req() req: any,
+    @Param('id') conversationId: string,
+    @Body() dto: SendMessageDto
+  ) {
     const uid = req.user?.uid;
-    const saved = await this.service.addMessage(uid, id, { role: dto.role ?? 'user', content: dto.content, metadata: dto.metadata });
-
-    // Integración básica con LLM: si el rol es 'user', generar respuesta automática
-    if ((dto.role ?? 'user') === 'user') {
-      const history = await this.service.history(uid, id);
-      const prompt = history.map((m) => `${m.role}: ${m.content}`).join('\n');
-
-      // RAG opcional: buscar contexto similar si vectorstore habilitado
-      let context = '';
-      try {
-        const queryVec = saved.metadata?.vector as number[] | undefined;
-        if (queryVec) {
-          const res = await this.vectorstore.query({ vector: queryVec, topK: 3 });
-          context = res.matches.map((m) => JSON.stringify(m.payload)).join('\n');
-        }
-      } catch {}
-
-      const answer = await this.llm.generate(`${context ? `Contexto:\n${context}\n\n` : ''}Conversación:\n${prompt}\n\nassistant:`);
-      await this.service.addMessage(uid, id, { role: 'assistant', content: answer.text, metadata: { provider: 'llm' } });
-    }
-
-    return saved;
+    return this.conversationsService.sendMessage(uid, conversationId, dto);
   }
 
-  @Get('me')
+  @Put(':id')
+  @ApiOperation({ summary: 'Actualizar conversación' })
+  @Auth({ roles: [ROLES.User, ROLES.Editor, ROLES.Admin] })
+  async update(
+    @Req() req: any,
+    @Param('id') conversationId: string,
+    @Body() dto: UpdateConversationDto
+  ) {
+    const uid = req.user?.uid;
+    return this.conversationsService.update(uid, conversationId, dto);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Obtener conversación por ID' })
+  @Auth({ roles: [ROLES.User, ROLES.Editor, ROLES.Admin] })
+  async findById(@Req() req: any, @Param('id') conversationId: string) {
+    const uid = req.user?.uid;
+    return this.conversationsService.findById(uid, conversationId);
+  }
+
+  @Get()
   @ApiOperation({ summary: 'Listar conversaciones del usuario' })
   @Auth({ roles: [ROLES.User, ROLES.Editor, ROLES.Admin] })
-  listMine(@Req() req: any, @Query() q: QueryHistoryDto) {
+  async findByUser(
+    @Req() req: any,
+    @Query('botId') botId?: string,
+    @Query('limit') limit?: number
+  ) {
     const uid = req.user?.uid;
-    return this.service.listByUid(uid, q.botId, q.limit ?? 20);
+    return this.conversationsService.findByUser(uid, botId, limit);
   }
 
-  @Get(':id/history')
-  @ApiOperation({ summary: 'Historial de mensajes por conversación' })
-  @Auth({ roles: [ROLES.User, ROLES.Editor, ROLES.Admin], ownership: 'id' })
-  history(@Req() req: any, @Param('id') id: string) {
-    const uid = req.user?.uid;
-    return this.service.history(uid, id);
-  }
-
-  @Post('chat')
-  @ApiOperation({ summary: 'Chat con un chatbot (soporte para streaming)' })
-  @ApiBody({ type: ChatMessageDto })
+  @Get(':id/messages')
+  @ApiOperation({ summary: 'Obtener historial de mensajes' })
   @Auth({ roles: [ROLES.User, ROLES.Editor, ROLES.Admin] })
-  async chat(@Req() req: any, @Body() dto: ChatMessageDto, @Res() res: Response) {
+  async getHistory(
+    @Req() req: any,
+    @Param('id') conversationId: string,
+    @Query('limit') limit?: number
+  ) {
     const uid = req.user?.uid;
+    return this.conversationsService.getHistory(uid, conversationId, limit);
+  }
 
-    // Obtener configuración del chatbot
-    const chatbot = await this.chatbots.findOne(dto.chatbotId);
-    if (!chatbot) {
-      return res.status(404).json({ error: 'Chatbot no encontrado' });
-    }
+  @Delete(':id')
+  @ApiOperation({ summary: 'Eliminar conversación' })
+  @Auth({ roles: [ROLES.User, ROLES.Editor, ROLES.Admin] })
+  async delete(@Req() req: any, @Param('id') conversationId: string) {
+    const uid = req.user?.uid;
+    await this.conversationsService.delete(uid, conversationId);
+    return { message: 'Conversation deleted successfully' };
+  }
 
-    // Crear o usar conversación existente
-    let conversationId = dto.conversationId;
-    if (!conversationId) {
-      const conversation = await this.service.create(uid, {
-        botId: dto.chatbotId,
-        title: dto.message.substring(0, 50) + '...',
-        metadata: dto.metadata
-      });
-      conversationId = conversation.id;
-    }
+  @Get(':id/metrics')
+  @ApiOperation({ summary: 'Obtener métricas de conversación' })
+  @Auth({ roles: [ROLES.User, ROLES.Editor, ROLES.Admin] })
+  async getMetrics(@Req() req: any, @Param('id') conversationId: string) {
+    const uid = req.user?.uid;
+    return this.conversationsService.getMetrics(uid, conversationId);
+  }
 
-    // Guardar mensaje del usuario
-    const userMessage = await this.service.addMessage(uid, conversationId, {
-      role: 'user',
-      content: dto.message,
-      metadata: dto.metadata
-    });
-
-    // Preparar contexto RAG si vectorstore está habilitado
-    let context = '';
-    if (chatbot.vectorstore?.enabled) {
-      try {
-        const queryVec = userMessage.metadata?.vector as number[] | undefined;
-        if (queryVec) {
-          const ragResult = await this.vectorstore.query({ vector: queryVec, topK: 3 }, {
-            collection: chatbot.vectorstore.collection,
-            vectorSize: chatbot.vectorstore.vectorSize,
-          });
-          context = ragResult.matches.map(m => JSON.stringify(m.payload)).join('\n');
-        }
-      } catch (error) {
-        console.warn('Error en RAG:', error.message);
-      }
-    }
-
-    // Preparar prompt con historial
-    const history = await this.service.history(uid, conversationId);
-    const messages = history.slice(-10); // Últimos 10 mensajes
-    const prompt = messages.map(m => `${m.role}: ${m.content}`).join('\n');
-    const fullPrompt = `${chatbot.systemPrompt}\n\n${context ? `Contexto:\n${context}\n\n` : ''}Conversación:\n${prompt}\n\nassistant:`;
-
-    // Preparar opciones LLM basadas en la configuración del chatbot
-    const llmOptions = {
-      stream: dto.stream || chatbot.providerConfig?.stream || false,
-      temperature: chatbot.providerConfig?.temperature,
-      maxTokens: chatbot.providerConfig?.maxTokens,
-      model: chatbot.providerConfig?.model,
-      ...chatbot.providerConfig
-    };
-
-    if (dto.stream && this.llm.supportsStreaming()) {
-      // Streaming response
-      res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('Connection', 'keep-alive');
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Headers', 'Cache-Control');
-
-      let fullResponse = '';
-      let messageId: string | undefined;
-
-      try {
-        for await (const chunk of this.llm.generateStream(fullPrompt, llmOptions)) {
-          fullResponse += chunk.delta;
-          
-          const sseData = {
-            conversationId,
-            messageId: messageId || 'pending',
-            delta: chunk.delta,
-            done: chunk.done,
-            usage: chunk.usage
-          };
-
-          res.write(`data: ${JSON.stringify(sseData)}\n\n`);
-
-          if (chunk.done) {
-            // Guardar respuesta completa
-            const assistantMessage = await this.service.addMessage(uid, conversationId, {
-              role: 'assistant',
-              content: fullResponse,
-              metadata: { 
-                provider: chatbot.llmProvider,
-                usage: chunk.usage,
-                chatbotId: dto.chatbotId
-              }
-            });
-            messageId = assistantMessage.id;
-
-            // Enviar mensaje final con ID
-            res.write(`data: ${JSON.stringify({
-              ...sseData,
-              messageId,
-              response: fullResponse
-            })}\n\n`);
-          }
-        }
-      } catch (error) {
-        res.write(`data: ${JSON.stringify({ error: error.message })}\n\n`);
-      }
-
-      res.end();
-    } else {
-      // Non-streaming response
-      try {
-        const llmResponse = await this.llm.generate(fullPrompt, llmOptions);
-        
-        const assistantMessage = await this.service.addMessage(uid, conversationId, {
-          role: 'assistant',
-          content: llmResponse.text,
-          metadata: { 
-            provider: chatbot.llmProvider,
-            usage: llmResponse.usage,
-            chatbotId: dto.chatbotId
-          }
-        });
-
-        const response: ChatResponseDto = {
-          conversationId,
-          messageId: assistantMessage.id,
-          response: llmResponse.text,
-          usage: llmResponse.usage,
-          metadata: assistantMessage.metadata
-        };
-
-        res.json(response);
-      } catch (error) {
-        res.status(500).json({ error: error.message });
-      }
-    }
+  @Get('user/metrics')
+  @ApiOperation({ summary: 'Obtener métricas agregadas del usuario' })
+  @Auth({ roles: [ROLES.User, ROLES.Editor, ROLES.Admin] })
+  async getUserMetrics(
+    @Req() req: any,
+    @Query('botId') botId?: string
+  ) {
+    const uid = req.user?.uid;
+    return this.conversationsService.getUserMetrics(uid, botId);
   }
 }
