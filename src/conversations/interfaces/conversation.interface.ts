@@ -1,4 +1,5 @@
 import * as admin from 'firebase-admin';
+import { FirebaseTimestamp } from '../../core/utils/timestamp.utils';
 
 export interface Conversation {
   id: string;
@@ -9,11 +10,11 @@ export interface Conversation {
     messageCount: number;
     totalTokens: number;
     totalCost: number;
-    lastActivity: admin.firestore.Timestamp | Date;
+    lastActivity: FirebaseTimestamp;
   };
   metadata?: Record<string, any>;
-  createdAt: admin.firestore.Timestamp | Date;
-  updatedAt: admin.firestore.Timestamp | Date;
+  createdAt: FirebaseTimestamp;
+  updatedAt: FirebaseTimestamp;
 }
 
 export interface Message {
@@ -43,12 +44,12 @@ export interface Message {
   };
   cost?: number;
   metadata?: Record<string, any>;
-  createdAt: admin.firestore.Timestamp | Date;
+  createdAt: FirebaseTimestamp;
 }
 
 export interface ConversationMetrics {
   messageCount: number;
   totalTokens: number;
   totalCost: number;
-  lastActivity: admin.firestore.Timestamp | Date;
+  lastActivity: FirebaseTimestamp;
 }

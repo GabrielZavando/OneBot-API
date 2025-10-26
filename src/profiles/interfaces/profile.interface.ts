@@ -1,5 +1,6 @@
 import * as admin from 'firebase-admin';
 import { LlmProvider, VectorstoreProvider, WidgetTheme } from '../../core/constants';
+import { FirebaseTimestamp } from '../../core/utils/timestamp.utils';
 
 /**
  * Perfil base
@@ -10,8 +11,10 @@ export interface BaseProfile {
   description?: string;
   ownerId: string;
   isActive: boolean;
-  createdAt: admin.firestore.Timestamp | Date;
-  updatedAt: admin.firestore.Timestamp | Date;
+  createdAt: FirebaseTimestamp;
+  updatedAt: FirebaseTimestamp;
+  createdBy: string; // UID del usuario que creó el perfil
+  updatedBy?: string; // UID del usuario que actualizó el perfil
 }
 
 /**

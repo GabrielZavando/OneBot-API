@@ -24,13 +24,31 @@ export class BotsService {
   ) {}
 
   /**
-   * Crear un nuevo bot
+   * Crear un nuevo bot con valores por defecto.
+   * Solo requiere el nombre, el resto se configura mediante update.
+   * 
+   * @param createBotDto - Solo contiene el nombre del bot
+   * @param userId - ID del usuario autenticado obtenido del token Firebase
+   * @returns Bot creado con valores por defecto
    */
   async create(createBotDto: CreateBotDto, userId: string): Promise<Bot> {
     try {
       const botData = {
-        ...createBotDto,
-        ownerId: userId, // Asegurar que el owner es el usuario actual
+        // Datos del DTO (solo nombre)
+        name: createBotDto.name,
+        
+        // Valores por defecto
+        description: '',
+        systemPrompt: undefined,
+        llmProfileId: undefined,
+        vectorstoreProfileId: undefined,
+        uiProfileId: undefined,
+        useVectorstore: false,
+        isActive: true,
+        settings: {},
+        
+        // Metadata del sistema
+        ownerId: userId,
         id: this.firebaseService.collection(this.collection).doc().id,
         createdAt: this.firebaseService.timestamp(),
         updatedAt: this.firebaseService.timestamp(),
@@ -39,7 +57,7 @@ export class BotsService {
       const docRef = this.firebaseService.doc(`${this.collection}/${botData.id}`);
       await docRef.set(botData);
 
-      this.loggerService.log('Bot created', 'BotsService', {
+      this.loggerService.log('Bot created with defaults', 'BotsService', {
         botId: botData.id,
         ownerId: userId,
         name: botData.name,
@@ -53,22 +71,87 @@ export class BotsService {
   }
 
   /**
-   * Obtener todos los bots del usuario
+   * Obtener todos los bots del usuario con paginación.
+   * 
+   * @param ownerId - ID del propietario de los bots
+   * @param limit - Número máximo de bots a retornar
+   * @param offset - Número de bots a saltar
+   * @returns Objeto con bots e información de paginación
    */
-  async findByOwner(ownerId: string): Promise<Bot[]> {
+  async findByOwner(
+    ownerId: string, 
+    limit: number = 10, 
+    offset: number = 0
+  ): Promise<{ bots: Bot[]; pagination: { total: number; limit: number; offset: number; hasMore: boolean } }> {
     try {
-      const snapshot = await this.firebaseService
+      this.loggerService.log('Buscando bots por propietario', 'BotsService', { ownerId, limit, offset });
+      
+      // Primero obtener el total de bots del usuario
+      const totalSnapshot = await this.firebaseService
         .collection(this.collection)
         .where('ownerId', '==', ownerId)
-        .orderBy('createdAt', 'desc')
         .get();
+      
+      const total = totalSnapshot.size;
 
+      let snapshot;
+      
+      // Intento optimizado con orderBy + paginación (requiere índice compuesto)
+      try {
+        snapshot = await this.firebaseService
+          .collection(this.collection)
+          .where('ownerId', '==', ownerId)
+          .orderBy('createdAt', 'desc')
+          .limit(limit)
+          .offset(offset)
+          .get();
+      } catch (indexError) {
+        // Si falla por índice, intentar sin el orderBy
+        this.loggerService.warn('Consulta con orderBy falló, usando consulta alternativa', 'BotsService', { 
+          error: indexError.message,
+          ownerId 
+        });
+        
+        // Obtener todos y hacer paginación manual
+        const allSnapshot = await this.firebaseService
+          .collection(this.collection)
+          .where('ownerId', '==', ownerId)
+          .get();
+        
+        // Paginar manualmente
+        const allBots = allSnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+        })) as Bot[];
+        
+        const paginatedBots = allBots.slice(offset, offset + limit);
+        
+        return {
+          bots: paginatedBots,
+          pagination: {
+            total,
+            limit,
+            offset,
+            hasMore: offset + limit < total
+          }
+        };
+      }
+
+      // Procesar resultados de la consulta optimizada
       const bots = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data(),
       })) as Bot[];
-
-      return bots;
+      
+      return {
+        bots,
+        pagination: {
+          total,
+          limit,
+          offset,
+          hasMore: offset + limit < total
+        }
+      };
     } catch (error) {
       this.loggerService.error('Failed to get bots by owner', error.stack, 'BotsService', { ownerId });
       throw error;

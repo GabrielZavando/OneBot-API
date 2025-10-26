@@ -55,19 +55,34 @@ export interface ChatMessageResponse {
   /** Contexto RAG usado (si aplica) */
   ragContext?: RagContext;
   
-  /** Métricas del procesamiento */
+    /** Métricas de rendimiento */
   metrics: {
-    /** Tiempo total de procesamiento en ms */
+    /** Tiempo total de procesamiento */
     totalTime: number;
     
-    /** Tiempo de RAG en ms (si aplica) */
-    ragTime?: number;
+    /** Tiempo de recuperación de configuración del bot */
+    botRetrievalTime?: number;
     
-    /** Tiempo de LLM en ms */
+    /** Tiempo de decisión RAG */
+    ragDecisionTime?: number;
+    
+    /** Tiempo de ejecución RAG */
+    ragExecutionTime?: number;
+    
+    /** Tiempo de ejecución LLM */
     llmTime: number;
+    
+    /** Tiempo de transacción atómica */
+    transactionTime?: number;
+    
+    /** Tiempo de RAG (legacy, para compatibilidad) */
+    ragTime?: number;
     
     /** Uso de tokens */
     tokenUsage: LlmTokenUsage;
+    
+    /** Tokens usados (suma simplificada) */
+    tokensUsed?: number;
     
     /** Costo estimado */
     estimatedCost: number;
@@ -170,5 +185,6 @@ export interface ChatProcessingMetrics {
   llmTime?: number;
   persistenceTime?: number;
   analyticsTime?: number;
+  transactionTime?: number; // Tiempo de transacción atómica
   totalTime?: number;
 }

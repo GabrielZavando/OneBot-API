@@ -2,6 +2,7 @@ import { Injectable, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LoggerService } from '../core/utils/logger.service';
 import { TokenCounterService } from '../core/utils/token-counter.service';
+import { ResilienceService } from '../core/utils/resilience.service';
 import { LLM_PROVIDERS } from '../core/constants';
 import {
   LlmProviderInterface,
@@ -31,6 +32,7 @@ export class LlmService {
     private readonly configService: ConfigService,
     private readonly loggerService: LoggerService,
     private readonly tokenCounter: TokenCounterService,
+    private readonly resilienceService: ResilienceService,
     private readonly openAiProvider: OpenAiProvider,
   ) {
     // Registrar providers disponibles
@@ -57,7 +59,7 @@ export class LlmService {
   }
 
   /**
-   * Completación de chat sin streaming
+   * Completación de chat sin streaming con resiliencia
    */
   async chatCompletion(request: ChatCompletionRequest): Promise<ChatCompletionResponse> {
     const provider = this.getProvider(request.config.provider);
@@ -73,7 +75,22 @@ export class LlmService {
 
     try {
       const startTime = Date.now();
-      const response = await provider.chatCompletion(enhancedRequest);
+      
+      // Usar resiliencia para la operación LLM
+      const response = await this.resilienceService.executeLlmOperation(
+        async () => provider.chatCompletion(enhancedRequest),
+        {
+          serviceName: `llm-${request.config.provider}`,
+          retryOn: (error) => this.shouldRetryLlmError(error),
+          onRetry: (error, attempt) => {
+            this.loggerService.warn(
+              `LLM ${request.config.provider} reintento ${attempt}: ${error.message}`,
+              'LlmService'
+            );
+          },
+        }
+      );
+
       const duration = Date.now() - startTime;
 
       // Log métricas
@@ -95,7 +112,7 @@ export class LlmService {
   }
 
   /**
-   * Completación de chat con streaming
+   * Completación de chat con streaming y resiliencia
    */
   async *chatCompletionStream(request: ChatCompletionRequest): AsyncIterable<ChatCompletionChunk> {
     const provider = this.getProvider(request.config.provider);
@@ -113,7 +130,17 @@ export class LlmService {
       const startTime = Date.now();
       let totalTokens = 0;
 
-      for await (const chunk of provider.chatCompletionStream(enhancedRequest)) {
+      // Para streaming, usamos resiliencia pero sin retry automático en el stream
+      const streamGenerator = await this.resilienceService.executeLlmOperation(
+        async () => provider.chatCompletionStream(enhancedRequest),
+        {
+          serviceName: `llm-stream-${request.config.provider}`,
+          useCircuitBreaker: true,
+          timeoutMs: 60000, // Timeout más largo para streaming
+        }
+      );
+
+      for await (const chunk of streamGenerator) {
         if (chunk.usage) {
           totalTokens = chunk.usage.totalTokens;
         }
@@ -225,5 +252,36 @@ export class LlmService {
     };
 
     return this.chatCompletion(request);
+  }
+
+  /**
+   * Determinar si un error de LLM debe reintentar
+   */
+  private shouldRetryLlmError(error: any): boolean {
+    // Retry en errores de red y timeout
+    if (error.code === 'ECONNRESET' || 
+        error.code === 'ENOTFOUND' || 
+        error.code === 'ECONNREFUSED' ||
+        error.code === 'ETIMEDOUT') {
+      return true;
+    }
+
+    // Retry en rate limits (429) y errores 5xx del servidor
+    if (error.response) {
+      const status = error.response.status;
+      return status === 429 || status === 502 || status === 503 || status === 504;
+    }
+
+    // Retry en timeouts
+    if (error.message && error.message.toLowerCase().includes('timeout')) {
+      return true;
+    }
+
+    // No retry en errores de autenticación, cuota, o validación
+    if (error.response && [401, 403, 400].includes(error.response.status)) {
+      return false;
+    }
+
+    return false;
   }
 }

@@ -1,16 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { LoggerService } from '../../core/utils/logger.service';
-import { RagPolicy, RAG_POLICIES } from '../../core/constants';
-import { RagPolicyConfig } from '../interfaces/rag.interface';
+import { RAG_POLICIES, RAG_GATE_DEFAULTS } from '../../core/constants';
+import { RagPolicyConfig, RagGateConfig, RetrievedDocument } from '../interfaces/rag.interface';
 
 /**
- * RAG Policy Service - Decide cuándo usar RAG
+ * RAG Policy Service - Decide cuándo usar RAG con gates avanzados
  * 
  * Responsabilidades:
  * - Determinar si una consulta requiere RAG
- * - Detectar small talk
- * - Aplicar políticas configurables
- * - Filtros de longitud mínima
+ * - Aplicar gates de control: minChars, small-talk, minScore, thresholdCount
+ * - Evaluar relevancia de documentos recuperados
+ * - Aplicar políticas configurables (always, auto, never)
  */
 @Injectable()
 export class RagPolicyService {
@@ -23,6 +23,7 @@ export class RagPolicyService {
   shouldUseRag(query: string, policy: RagPolicyConfig, forceRag?: boolean): {
     useRag: boolean;
     reason: string;
+    gateResults?: Record<string, boolean>;
   } {
     // Forzar RAG si se especifica
     if (forceRag === true) {
@@ -39,10 +40,19 @@ export class RagPolicyService {
         return { useRag: false, reason: 'policy_never' };
       
       case RAG_POLICIES.ALWAYS:
-        return { useRag: true, reason: 'policy_always' };
+        // Verificar gates mínimos incluso en modo ALWAYS
+        const alwaysGates = this.evaluateGates(query, policy.gates || {});
+        if (!alwaysGates.minChars || !alwaysGates.smallTalk) {
+          return { 
+            useRag: false, 
+            reason: 'policy_always_but_gates_failed',
+            gateResults: alwaysGates
+          };
+        }
+        return { useRag: true, reason: 'policy_always', gateResults: alwaysGates };
       
       case RAG_POLICIES.AUTO:
-        return this.autoDecision(query, policy);
+        return this.autoDecisionWithGates(query, policy);
       
       default:
         return { useRag: false, reason: 'unknown_policy' };
@@ -50,24 +60,127 @@ export class RagPolicyService {
   }
 
   /**
-   * Decisión automática basada en heurísticas
+   * Evaluar si documentos recuperados cumplen con gates de relevancia
    */
-  private autoDecision(query: string, policy: RagPolicyConfig): {
+  shouldUseRetrievedDocuments(
+    documents: RetrievedDocument[],
+    gateConfig: RagGateConfig = {}
+  ): {
+    useDocuments: boolean;
+    reason: string;
+    relevantCount: number;
+    totalCount: number;
+  } {
+    const minScore = gateConfig.minScore ?? RAG_GATE_DEFAULTS.MIN_SCORE;
+    const thresholdCount = gateConfig.thresholdCount ?? RAG_GATE_DEFAULTS.THRESHOLD_COUNT;
+
+    // Filtrar documentos que superen el score mínimo
+    const relevantDocs = documents.filter(doc => doc.score >= minScore);
+    
+    const result = {
+      relevantCount: relevantDocs.length,
+      totalCount: documents.length,
+      useDocuments: relevantDocs.length >= thresholdCount,
+      reason: ''
+    };
+
+    if (result.useDocuments) {
+      result.reason = `${relevantDocs.length}_docs_above_threshold`;
+    } else if (relevantDocs.length === 0) {
+      result.reason = 'no_docs_above_min_score';
+    } else {
+      result.reason = `only_${relevantDocs.length}_docs_above_threshold_need_${thresholdCount}`;
+    }
+
+    this.loggerService.log(
+      `RAG document evaluation: ${result.reason}`,
+      'RagPolicyService',
+      {
+        relevantCount: result.relevantCount,
+        totalCount: result.totalCount,
+        minScore,
+        thresholdCount,
+        useDocuments: result.useDocuments
+      }
+    );
+
+    return result;
+  }
+
+  /**
+   * Evaluar gates de control individualmente
+   */
+  private evaluateGates(query: string, gateConfig: RagGateConfig): Record<string, boolean> {
+    const gates = {
+      minChars: this.checkMinChars(query, gateConfig),
+      smallTalk: this.checkSmallTalk(query, gateConfig),
+    };
+
+    this.loggerService.debug(
+      'RAG gates evaluation',
+      'RagPolicyService',
+      { query: query.substring(0, 50), gates }
+    );
+
+    return gates;
+  }
+
+  /**
+   * Decisión automática basada en gates y heurísticas
+   */
+  private autoDecisionWithGates(query: string, policy: RagPolicyConfig): {
     useRag: boolean;
     reason: string;
+    gateResults: Record<string, boolean>;
   } {
+    const gateConfig = policy.gates || {};
+    const gates = this.evaluateGates(query, gateConfig);
+
+    // Si algún gate falla, no usar RAG
+    if (!gates.minChars) {
+      return { useRag: false, reason: 'gate_min_chars_failed', gateResults: gates };
+    }
+
+    if (!gates.smallTalk) {
+      return { useRag: false, reason: 'gate_small_talk_detected', gateResults: gates };
+    }
+
+    // Aplicar heurísticas adicionales para modo AUTO
+    const heuristicResult = this.applyAutoHeuristics(query);
+    
+    return {
+      useRag: heuristicResult.useRag,
+      reason: heuristicResult.reason,
+      gateResults: gates
+    };
+  }
+
+  /**
+   * Verificar gate de caracteres mínimos
+   */
+  private checkMinChars(query: string, gateConfig: RagGateConfig): boolean {
+    const minChars = gateConfig.minChars ?? RAG_GATE_DEFAULTS.MIN_CHARS;
+    return query.trim().length >= minChars;
+  }
+
+  /**
+   * Verificar gate de small talk
+   */
+  private checkSmallTalk(query: string, gateConfig: RagGateConfig): boolean {
+    const smallTalkEnabled = gateConfig.smallTalkDetection ?? RAG_GATE_DEFAULTS.SMALL_TALK_ENABLED;
+    
+    if (!smallTalkEnabled) {
+      return true; // Si no está habilitada la detección, el gate pasa
+    }
+
+    return !this.isSmallTalk(query);
+  }
+
+  /**
+   * Aplicar heurísticas para modo AUTO
+   */
+  private applyAutoHeuristics(query: string): { useRag: boolean; reason: string } {
     const trimmedQuery = query.trim();
-
-    // Verificar longitud mínima
-    const minLength = policy.minQueryLength || 3;
-    if (trimmedQuery.length < minLength) {
-      return { useRag: false, reason: 'query_too_short' };
-    }
-
-    // Detectar small talk si está habilitado
-    if (policy.smallTalkDetection && this.isSmallTalk(trimmedQuery)) {
-      return { useRag: false, reason: 'detected_small_talk' };
-    }
 
     // Detectar consultas que requieren conocimiento específico
     if (this.requiresSpecificKnowledge(trimmedQuery)) {
@@ -79,7 +192,7 @@ export class RagPolicyService {
       return { useRag: true, reason: 'direct_question' };
     }
 
-    // Por defecto, usar RAG para consultas sustantivas
+    // Consultas sustantivas (más de 20 caracteres)
     if (trimmedQuery.length > 20) {
       return { useRag: true, reason: 'substantive_query' };
     }
@@ -88,15 +201,41 @@ export class RagPolicyService {
   }
 
   /**
+   * Decisión automática basada en heurísticas (método legacy)
+   * @deprecated Usar autoDecisionWithGates en su lugar
+   */
+  private autoDecision(query: string, policy: RagPolicyConfig): {
+    useRag: boolean;
+    reason: string;
+  } {
+    const trimmedQuery = query.trim();
+
+    // Verificar longitud mínima (backward compatibility)
+    const minLength = policy.minQueryLength || policy.gates?.minChars || RAG_GATE_DEFAULTS.MIN_CHARS;
+    if (trimmedQuery.length < minLength) {
+      return { useRag: false, reason: 'query_too_short' };
+    }
+
+    // Detectar small talk si está habilitado (backward compatibility)
+    const smallTalkEnabled = policy.smallTalkDetection ?? policy.gates?.smallTalkDetection ?? true;
+    if (smallTalkEnabled && this.isSmallTalk(trimmedQuery)) {
+      return { useRag: false, reason: 'detected_small_talk' };
+    }
+
+    return this.applyAutoHeuristics(trimmedQuery);
+  }
+
+  /**
    * Detectar small talk básico
    */
   private isSmallTalk(query: string): boolean {
     const smallTalkPatterns = [
-      /^(hola|hi|hello|hey)$/i,
-      /^(cómo estás|how are you|qué tal)$/i,
-      /^(gracias|thanks|thank you)$/i,
-      /^(adiós|bye|goodbye|hasta luego)$/i,
-      /^(buenos días|buenas tardes|buenas noches|good morning|good afternoon|good evening)$/i,
+      /^(hola|hi|hello|hey|buenos días|buenas tardes|buenas noches)$/i,
+      /^(cómo estás|how are you|qué tal|what's up)$/i,
+      /^(gracias|thanks|thank you|muchas gracias)$/i,
+      /^(adiós|bye|goodbye|hasta luego|nos vemos)$/i,
+      /^(good morning|good afternoon|good evening|good night)$/i,
+      /^(sí|no|yes|no|ok|okay|vale)$/i,
     ];
 
     return smallTalkPatterns.some(pattern => pattern.test(query.trim()));
@@ -109,10 +248,11 @@ export class RagPolicyService {
     const knowledgeKeywords = [
       'qué es', 'what is', 'define', 'explica', 'explain',
       'cómo funciona', 'how does', 'how to', 'cómo hacer',
-      'diferencia entre', 'difference between',
+      'diferencia entre', 'difference between', 'comparar',
       'ventajas', 'desventajas', 'advantages', 'disadvantages',
-      'características', 'features', 'especificaciones',
-      'precio', 'cost', 'costo', 'price',
+      'características', 'features', 'especificaciones', 'specs',
+      'precio', 'cost', 'costo', 'price', 'cuánto cuesta',
+      'información sobre', 'details about', 'tell me about',
     ];
 
     const lowerQuery = query.toLowerCase();
@@ -124,8 +264,8 @@ export class RagPolicyService {
    */
   private isDirectQuestion(query: string): boolean {
     const questionWords = [
-      '¿', '?', 'qué', 'cómo', 'cuándo', 'dónde', 'quién', 'por qué',
-      'what', 'how', 'when', 'where', 'who', 'why', 'which',
+      '¿', '?', 'qué', 'cómo', 'cuándo', 'dónde', 'quién', 'por qué', 'cuál',
+      'what', 'how', 'when', 'where', 'who', 'why', 'which', 'can you',
     ];
 
     const lowerQuery = query.toLowerCase();
@@ -138,9 +278,25 @@ export class RagPolicyService {
   getDefaultPolicyConfig(): RagPolicyConfig {
     return {
       policy: RAG_POLICIES.AUTO,
-      minQueryLength: 3,
-      smallTalkDetection: true,
+      gates: {
+        minChars: RAG_GATE_DEFAULTS.MIN_CHARS,
+        smallTalkDetection: RAG_GATE_DEFAULTS.SMALL_TALK_ENABLED,
+        minScore: RAG_GATE_DEFAULTS.MIN_SCORE,
+        thresholdCount: RAG_GATE_DEFAULTS.THRESHOLD_COUNT,
+      },
       fallbackToLlm: true,
+    };
+  }
+
+  /**
+   * Crear configuración de gates con valores por defecto
+   */
+  normalizeGateConfig(gateConfig?: Partial<RagGateConfig>): RagGateConfig {
+    return {
+      minChars: gateConfig?.minChars ?? RAG_GATE_DEFAULTS.MIN_CHARS,
+      smallTalkDetection: gateConfig?.smallTalkDetection ?? RAG_GATE_DEFAULTS.SMALL_TALK_ENABLED,
+      minScore: gateConfig?.minScore ?? RAG_GATE_DEFAULTS.MIN_SCORE,
+      thresholdCount: gateConfig?.thresholdCount ?? RAG_GATE_DEFAULTS.THRESHOLD_COUNT,
     };
   }
 }

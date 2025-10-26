@@ -7,6 +7,7 @@ import {
   UseGuards,
   Request,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { KnowledgeService } from './knowledge.service';
 import { QueryRagDto, IngestDocumentDto } from './dto/rag.dto';
 import { AuthGuard } from '../auth/guards/auth.guard';
@@ -16,6 +17,8 @@ import { ROLES } from '../core/constants';
 /**
  * Knowledge Controller - API para gestión de conocimiento y RAG
  */
+@ApiTags('knowledge')
+@ApiBearerAuth()
 @Controller('knowledge')
 @UseGuards(AuthGuard)
 export class KnowledgeController {
@@ -26,6 +29,7 @@ export class KnowledgeController {
    */
   @Post('query')
   @Auth({ roles: [ROLES.User] })
+  @ApiOperation({ summary: 'Procesar consulta RAG' })
   async queryRag(@Body() queryRagDto: QueryRagDto, @Request() req: any) {
     const ragRequest = {
       query: queryRagDto.query,
@@ -51,6 +55,7 @@ export class KnowledgeController {
    */
   @Post('search')
   @Auth({ roles: [ROLES.User] })
+  @ApiOperation({ summary: 'Buscar documentos relacionados (sin generación)' })
   async searchDocuments(@Body() queryRagDto: QueryRagDto) {
     return this.knowledgeService.searchDocuments(
       queryRagDto.query,
@@ -69,6 +74,7 @@ export class KnowledgeController {
    */
   @Post('ingest')
   @Auth({ roles: [ROLES.Editor] })
+  @ApiOperation({ summary: 'Ingestar documento en el vectorstore' })
   async ingestDocument(@Body() ingestDto: IngestDocumentDto) {
     return this.knowledgeService.ingestDocument(
       ingestDto.content,

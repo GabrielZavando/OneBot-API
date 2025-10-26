@@ -31,15 +31,16 @@ export class AuthGuard implements CanActivate {
     const authConfig = this.reflector.getAllAndOverride<AuthConfig>(AUTH_CONFIG_KEY, [
       context.getHandler(),
       context.getClass(),
-    ]) || {};
+    ]);
 
     const request = context.switchToHttp().getRequest();
 
-    // Verificar si requiere autenticación
-    if (!authConfig.roles?.length && !authConfig.ownership) {
-      return true; // Endpoint público
+    // Si no hay configuración de Auth, el endpoint es público
+    if (!authConfig) {
+      return true;
     }
 
+    // Si hay configuración de @Auth(), SIEMPRE autenticar
     // Extraer token del header
     const authHeader = request.headers?.authorization || '';
     const [scheme, token] = authHeader.split(' ');
@@ -53,8 +54,13 @@ export class AuthGuard implements CanActivate {
       const user = await this.authenticateToken(token, request);
       request.user = user;
 
-      // Verificar autorización
-      return this.authorize(user, authConfig, request);
+      // Verificar autorización (roles/ownership) solo si están configurados
+      if (authConfig.roles?.length || authConfig.ownership) {
+        return this.authorize(user, authConfig, request);
+      }
+
+      // Si solo se requiere autenticación básica (sin roles ni ownership)
+      return true;
     } catch (error) {
       this.loggerService.error('Authentication failed', error.stack, 'AuthGuard');
       
@@ -71,18 +77,12 @@ export class AuthGuard implements CanActivate {
    */
   private async authenticateToken(token: string, request: any) {
     // Determinar tipo de token
-    if (token.includes('.') && token.split('.').length === 2) {
-      // Token de widget
-      const widgetPayload = await this.authService.verifyWidgetToken(token);
-      return {
-        uid: `widget_${widgetPayload.sessionId}`,
-        type: 'widget',
-        botId: widgetPayload.botId,
-        sessionId: widgetPayload.sessionId,
-        role: ROLES.User, // Los widgets siempre tienen rol de usuario
-      };
-    } else {
-      // Token de Firebase
+    const parts = token.split('.');
+    
+    // Firebase JWT tiene 3 partes: header.payload.signature
+    // Widget token tiene 2 partes (custom format)
+    if (parts.length === 3) {
+      // Token de Firebase (JWT estándar)
       const decodedToken = await this.authService.verifyFirebaseToken(token);
       
       // Obtener rol del usuario
@@ -95,6 +95,18 @@ export class AuthGuard implements CanActivate {
         role: userRole,
         emailVerified: decodedToken.email_verified || false,
       };
+    } else if (parts.length === 2) {
+      // Token de widget (custom)
+      const widgetPayload = await this.authService.verifyWidgetToken(token);
+      return {
+        uid: `widget_${widgetPayload.sessionId}`,
+        type: 'widget',
+        botId: widgetPayload.botId,
+        sessionId: widgetPayload.sessionId,
+        role: ROLES.User, // Los widgets siempre tienen rol de usuario
+      };
+    } else {
+      throw new UnauthorizedException('Invalid token format');
     }
   }
 
@@ -145,14 +157,16 @@ export class AuthGuard implements CanActivate {
 
     // Verificar ownership
     if (config.ownership) {
-      const paramValue = request.params?.[config.ownership];
+      const paramName = config.ownership.paramName || 'id';
+      const paramValue = request.params?.[paramName];
       const ownsResource = this.authService.verifyOwnership(user.uid, paramValue);
       checks.push(ownsResource);
       
       if (!ownsResource) {
         this.loggerService.warn('User does not own resource', 'AuthGuard', {
           uid: user.uid,
-          resourceParam: config.ownership,
+          resourceType: config.ownership.resourceType,
+          paramName,
           resourceValue: paramValue,
         });
       }

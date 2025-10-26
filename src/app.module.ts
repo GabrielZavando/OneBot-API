@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import aiConfig from './core/config/ai.config';
+import resilienceConfig from './core/config/resilience.config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 
@@ -22,7 +23,7 @@ import { ChatModule } from './chat/chat.module';
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
-      load: [aiConfig],
+      load: [aiConfig, resilienceConfig],
     }),
     // === MÓDULOS NUEVOS MODULARES ===
     CoreModule,          // Core transversal

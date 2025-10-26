@@ -36,20 +36,20 @@ export class ChatMessageDto implements Omit<ChatMessageRequest, ''> {
  */
 export class ProcessMessageDto {
   @ApiProperty({ 
-    example: 'bot_123e4567-e89b-12d3-a456-426614174000',
-    description: 'ID del bot que procesará el mensaje' 
+    example: '123e4567-e89b-12d3-a456-426614174000',
+    description: 'ID del bot que procesará el mensaje (UUID generado por el backend)' 
   })
   @IsString()
-  @IsUUID()
+  @IsUUID('4', { message: 'El botId debe ser un UUID válido' })
   botId: string;
 
   @ApiPropertyOptional({ 
-    example: 'conv_123e4567-e89b-12d3-a456-426614174000',
-    description: 'ID de la conversación existente (opcional)' 
+    example: '123e4567-e89b-12d3-a456-426614174000',
+    description: 'ID de la conversación existente (opcional, UUID generado por el backend)' 
   })
   @IsOptional()
   @IsString()
-  @IsUUID()
+  @IsUUID('4', { message: 'El conversationId debe ser un UUID válido' })
   conversationId?: string;
 
   @ApiProperty({ 

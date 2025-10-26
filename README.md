@@ -627,5 +627,5 @@ Este proyecto está bajo la licencia MIT. Ver [LICENSE](LICENSE) para más detal
 ---
 
 <p align="center">
-  Desarrollado con ❤️ por el equipo de OneBot
+  Desarrollado con ❤️ por Gabriel Zavando
 </p>

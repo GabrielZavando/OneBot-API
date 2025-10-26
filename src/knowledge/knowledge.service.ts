@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { LoggerService } from '../core/utils/logger.service';
+import { ResilienceService } from '../core/utils/resilience.service';
 import { LlmService } from '../llm/llm.service';
 import { BotsService } from '../bots/bots.service';
 import { ProfilesService } from '../profiles/profiles.service';
@@ -14,6 +15,7 @@ import {
 } from './interfaces/rag.interface';
 import { ChatMessage, LlmConfig } from '../llm/interfaces/llm.interface';
 import { LlmProfile } from '../profiles/interfaces/profile.interface';
+import { LlmProfileResponse } from '../profiles/interfaces/profile-response.interface';
 
 /**
  * Knowledge Service - Orquestación completa de RAG
@@ -30,6 +32,7 @@ export class KnowledgeService {
   
   constructor(
     private readonly loggerService: LoggerService,
+    private readonly resilienceService: ResilienceService,
     private readonly llmService: LlmService,
     private readonly botsService: BotsService,
     private readonly profilesService: ProfilesService,
@@ -192,34 +195,56 @@ export class KnowledgeService {
       // Obtener perfil LLM
       let llmConfig: LlmConfig;
       if (botOrchestration.llmProfileId) {
-        const llmProfile = await this.profilesService.findOne(botOrchestration.llmProfileId) as LlmProfile;
-        llmConfig = {
-          provider: llmProfile.provider,
-          model: llmProfile.model,
-          apiKey: llmProfile.apiKey,
-          ...llmProfile.config,
+        const profileResponse = await this.profilesService.findOne(botOrchestration.llmProfileId);
+        
+        // Verificar que sea un perfil LLM
+        if (profileResponse.type === 'llm') {
+          const llmProfile = profileResponse as LlmProfileResponse;
+          llmConfig = {
+            provider: llmProfile.provider,
+            model: llmProfile.model,
+            apiKey: llmProfile.hasApiKey ? 'configured' : undefined, // No exponer la API key real
+            ...llmProfile.config,
+          };
+        } else {
+          // Configuración por defecto
+          llmConfig = {
+            provider: 'openai' as any,
+            model: 'gpt-3.5-turbo',
+            temperature: 0.7,
+            maxTokens: 4000,
+          };
+        }
+
+        // Configuración de política RAG (por ahora por defecto)
+        const ragPolicy = this.ragPolicyService.getDefaultPolicyConfig();
+
+        // Configuración de retrieval (por ahora por defecto)
+        const retrievalConfig = this.retrievalService.getDefaultRetrievalConfig();
+
+        return {
+          ragPolicy,
+          retrievalConfig,
+          llmConfig,
         };
       } else {
-        // Configuración por defecto
-        llmConfig = {
+        // Si no hay perfil LLM configurado, usar configuración por defecto
+        const llmConfig: LlmConfig = {
           provider: 'openai' as any,
           model: 'gpt-3.5-turbo',
           temperature: 0.7,
           maxTokens: 4000,
         };
+
+        const ragPolicy = this.ragPolicyService.getDefaultPolicyConfig();
+        const retrievalConfig = this.retrievalService.getDefaultRetrievalConfig();
+
+        return {
+          ragPolicy,
+          retrievalConfig,
+          llmConfig,
+        };
       }
-
-      // Configuración de política RAG (por ahora por defecto)
-      const ragPolicy = this.ragPolicyService.getDefaultPolicyConfig();
-
-      // Configuración de retrieval (por ahora por defecto)
-      const retrievalConfig = this.retrievalService.getDefaultRetrievalConfig();
-
-      return {
-        ragPolicy,
-        retrievalConfig,
-        llmConfig,
-      };
     } catch (error) {
       this.loggerService.error('Failed to get bot RAG config', error.stack, 'KnowledgeService', { botId });
       

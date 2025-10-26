@@ -10,10 +10,18 @@ export const ROLES = {
 
 export type Role = typeof ROLES[keyof typeof ROLES];
 
+/**
+ * Configuración de autenticación y autorización
+ */
 export interface AuthConfig {
+  /** Roles requeridos (ANY de estos roles es suficiente) */
   roles?: Role[];
-  // Nombre del parámetro en la ruta que debe coincidir con el uid del usuario
-  ownership?: string;
+  
+  /** Configuración de ownership de recursos */
+  ownership?: {
+    resourceType: string;
+    paramName?: string;
+  };
 }
 
 // Constantes para LLM
@@ -43,6 +51,24 @@ export const RAG_POLICIES = {
 } as const;
 
 export type RagPolicy = typeof RAG_POLICIES[keyof typeof RAG_POLICIES];
+
+// Gates de control para RAG Policy
+export const RAG_GATES = {
+  MIN_CHARS: 'min_chars',
+  SMALL_TALK: 'small_talk',
+  MIN_SCORE: 'min_score',
+  THRESHOLD_COUNT: 'threshold_count',
+} as const;
+
+export type RagGate = typeof RAG_GATES[keyof typeof RAG_GATES];
+
+// Configuraciones por defecto para RAG Gates
+export const RAG_GATE_DEFAULTS = {
+  MIN_CHARS: 3,
+  MIN_SCORE: 0.7,
+  THRESHOLD_COUNT: 2,
+  SMALL_TALK_ENABLED: true,
+} as const;
 
 // Constantes para retrieval
 export const RETRIEVAL_STRATEGIES = {

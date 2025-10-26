@@ -11,10 +11,14 @@ async function bootstrap() {
 
   // CORS para desarrollo: permitir el frontend en http://localhost:4200
   app.enableCors({
-    origin: ['http://localhost:4200'],
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    origin: 'http://localhost:4200',
     credentials: true,
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Skip-Loader', // Header personalizado para controlar loaders en el frontend
+    ],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     preflightContinue: false,
     optionsSuccessStatus: 204,
   });
@@ -22,8 +26,22 @@ async function bootstrap() {
   // Prefijo global para versionado de API
   app.setGlobalPrefix('api/v1');
 
-  // Endurecer validación: rechazar propiedades no permitidas (temporalmente deshabilitado)
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: false, transform: true }));
+  // Validación global con transformación automática y valores por defecto
+  app.useGlobalPipes(new ValidationPipe({ 
+    // Rechazar propiedades no permitidas
+    whitelist: true, 
+    forbidNonWhitelisted: true,
+    // Transformar automáticamente tipos primitivos
+    transform: true,
+    // Aplicar valores por defecto de los DTOs
+    transformOptions: {
+      enableImplicitConversion: true,
+    },
+    // Mensajes de error detallados
+    disableErrorMessages: false,
+    // Fallar rápidamente en el primer error
+    stopAtFirstError: false,
+  }));
 
   // Filtro global de excepciones y logging
   // TODO: Recrear filtros e interceptores

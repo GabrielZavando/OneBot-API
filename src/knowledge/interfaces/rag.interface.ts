@@ -1,13 +1,40 @@
 import { RagPolicy, RetrievalStrategy } from '../../core/constants';
 
 /**
+ * Gates de control para RAG Policy
+ */
+export interface RagGateConfig {
+  /** Longitud mínima de consulta para activar RAG */
+  minChars?: number;
+  
+  /** Habilitar detección de small talk */
+  smallTalkDetection?: boolean;
+  
+  /** Score mínimo para considerar documentos relevantes */
+  minScore?: number;
+  
+  /** Número mínimo de documentos que deben superar el umbral */
+  thresholdCount?: number;
+}
+
+/**
  * Política RAG para determinar cuándo usar retrieval
  */
 export interface RagPolicyConfig {
+  /** Modo de política: always, auto, never */
   policy: RagPolicy;
-  minQueryLength?: number;
-  smallTalkDetection?: boolean;
+  
+  /** Configuración de gates de control */
+  gates?: RagGateConfig;
+  
+  /** Usar LLM si RAG no está disponible o falla */
   fallbackToLlm?: boolean;
+  
+  /** @deprecated Usar gates.minChars en su lugar */
+  minQueryLength?: number;
+  
+  /** @deprecated Usar gates.smallTalkDetection en su lugar */
+  smallTalkDetection?: boolean;
 }
 
 /**

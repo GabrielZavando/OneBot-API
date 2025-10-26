@@ -4,12 +4,12 @@ import * as admin from 'firebase-admin';
  * Interfaz para un Bot
  */
 export interface Bot {
-  id: string;
+  id: string; // UUID generado por el backend
   name: string;
   description?: string;
-  ownerId: string;
+  ownerId: string; // ID de Firebase Auth
   
-  // Referencias a perfiles
+  // Referencias a perfiles (UUIDs)
   llmProfileId?: string;
   vectorstoreProfileId?: string;
   uiProfileId?: string;
