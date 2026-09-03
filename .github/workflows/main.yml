@@ -1,0 +1,29 @@
+name: Test Install Specboot                                                    
+on:                                                                            
+  push:                                                                        
+    branches: [ master ]                                                       
+  workflow_dispatch:                                                           
+                                                                               
+jobs:                                                                          
+  install:                                                                     
+    runs-on: ubuntu-latest                                                     
+    permissions:                                                               
+      contents: read                                                           
+      packages: read                                                           
+    steps:                                                                     
+      - uses: actions/checkout@v4                                              
+      - uses: actions/setup-node@v5                                            
+        with:                                                                  
+          node-version: '24'                                                   
+          registry-url: https://npm.pkg.github.com                             
+      # Prueba aislada: instala specboot en un dir temporal para NO tocar      
+      # las devDependencies reales de OneBot-API                               
+      - name: Install @gabrielzavando/specboot in temp dir                     
+        run: |                                                                 
+          mkdir -p /tmp/specboot-test                                          
+          cd /tmp/specboot-test                                                
+          npm init -y > /dev/null                                              
+          npm install --save-dev @gabrielzavando/specboot                      
+        env:                                                                   
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}                         
+                                                                               
